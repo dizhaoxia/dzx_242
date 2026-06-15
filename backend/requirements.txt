@@ -1,0 +1,10 @@
+fastapi
+uvicorn[standard]
+sqlalchemy[asyncio]
+aiomysql
+aiosqlite
+pydantic
+python-dotenv
+qrcode[pil]
+pandas
+python-multipart

@@ -297,6 +297,27 @@ async def get_sign_in_dashboard(db: AsyncSession, event_id: Optional[int] = None
             "count": count,
         })
 
+    five_min_query = (
+        select(SignInLog.sign_in_time)
+        .join(Registration, SignInLog.registration_id == Registration.id)
+        .where(SignInLog.sign_in_time >= now - timedelta(minutes=5))
+    )
+    if event_id:
+        five_min_query = five_min_query.where(Registration.event_id == event_id)
+
+    five_min_result = await db.execute(five_min_query)
+    five_min_times = [row[0] for row in five_min_result.all()]
+
+    realtime_data = []
+    for i in range(29, -1, -1):
+        slot_start = now - timedelta(seconds=(i + 1) * 10)
+        slot_end = now - timedelta(seconds=i * 10)
+        count = sum(1 for t in five_min_times if slot_start <= t < slot_end)
+        realtime_data.append({
+            "time": slot_start.strftime("%H:%M:%S"),
+            "count": count,
+        })
+
     recent_query = (
         select(SignInLog, Registration)
         .join(Registration, SignInLog.registration_id == Registration.id)
@@ -315,7 +336,73 @@ async def get_sign_in_dashboard(db: AsyncSession, event_id: Optional[int] = None
             "name": registration.name,
             "position": registration.position or "",
             "company": registration.company or "",
+            "industry": registration.industry or "",
             "sign_in_time": sign_in_log.sign_in_time.strftime("%Y-%m-%d %H:%M:%S"),
+        })
+
+    signed_regs_query = (
+        select(Registration)
+        .where(Registration.signed_in == True)
+    )
+    if event_id:
+        signed_regs_query = signed_regs_query.where(Registration.event_id == event_id)
+
+    signed_regs_result = await db.execute(signed_regs_query)
+    signed_registrations = signed_regs_result.scalars().all()
+
+    positions_count = {"创始人": 0, "总监": 0, "经理": 0, "工程师": 0, "其他": 0}
+    for r in signed_registrations:
+        pos = r.position or "其他"
+        if "CEO" in pos or "创始人" in pos or "总裁" in pos:
+            positions_count["创始人"] += 1
+        elif "CTO" in pos or "技术总监" in pos or "总监" in pos:
+            positions_count["总监"] += 1
+        elif "经理" in pos or "主管" in pos:
+            positions_count["经理"] += 1
+        elif "工程师" in pos or "开发" in pos or "程序员" in pos or "架构师" in pos:
+            positions_count["工程师"] += 1
+        else:
+            positions_count["其他"] += 1
+
+    position_distribution = [
+        {"name": k, "value": v} for k, v in positions_count.items()
+    ]
+
+    industry_count = {}
+    for r in signed_registrations:
+        industry = r.industry or "其他"
+        industry_count[industry] = industry_count.get(industry, 0) + 1
+
+    sorted_industries = sorted(industry_count.items(), key=lambda x: x[1], reverse=True)[:5]
+    industry_distribution = [
+        {"name": k, "value": v} for k, v in sorted_industries
+    ]
+
+    today_start = datetime(now.year, now.month, now.day)
+    hourly_query = (
+        select(SignInLog.sign_in_time)
+        .join(Registration, SignInLog.registration_id == Registration.id)
+        .where(SignInLog.sign_in_time >= today_start)
+    )
+    if event_id:
+        hourly_query = hourly_query.where(Registration.event_id == event_id)
+
+    hourly_result = await db.execute(hourly_query)
+    hourly_times = [row[0] for row in hourly_result.all()]
+
+    hourly_distribution = {}
+    for hour in range(24):
+        hourly_distribution[hour] = 0
+
+    for t in hourly_times:
+        hour = t.hour
+        hourly_distribution[hour] = hourly_distribution.get(hour, 0) + 1
+
+    hourly_data = []
+    for hour in range(24):
+        hourly_data.append({
+            "time": f"{hour:02d}:00",
+            "count": hourly_distribution.get(hour, 0),
         })
 
     return {
@@ -323,5 +410,9 @@ async def get_sign_in_dashboard(db: AsyncSession, event_id: Optional[int] = None
         "signed_in_count": signed_in_count,
         "sign_in_rate": sign_in_rate,
         "trend_data": trend_data,
+        "realtime_data": realtime_data,
         "recent_sign_ins": recent_sign_ins,
+        "position_distribution": position_distribution,
+        "industry_distribution": industry_distribution,
+        "hourly_distribution": hourly_data,
     }

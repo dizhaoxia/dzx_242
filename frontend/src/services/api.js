@@ -51,6 +51,11 @@ export const statsApi = {
   getRealtime: () => api.get('/stats/realtime')
 }
 
+export const settingsApi = {
+  getTheme: () => api.get('/settings/theme'),
+  updateTheme: (data) => api.put('/settings/theme', data)
+}
+
 export const signInApi = {
   submit: (qrcode_token) => api.post('/sign-in', { qrcode_token }),
   getDashboard: (params) => api.get('/sign-in/dashboard', { params }),

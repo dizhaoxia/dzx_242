@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { QRCodeCanvas } from 'qrcode.react'
 import { registrationApi } from '../../services/api.js'
 import { formatDate, downloadCSV } from '../../utils/validators.js'
 
@@ -12,6 +13,8 @@ function RegistrationsPage() {
   const [pageSize] = useState(10)
   const [total, setTotal] = useState(0)
   const [exporting, setExporting] = useState(false)
+  const [showQRModal, setShowQRModal] = useState(false)
+  const [selectedReg, setSelectedReg] = useState(null)
 
   const fetchRegistrations = async () => {
     setLoading(true)
@@ -144,11 +147,11 @@ function RegistrationsPage() {
             <tr>
               <th>姓名</th>
               <th>手机号</th>
-              <th>邮箱</th>
               <th>公司</th>
               <th>职位</th>
               <th>行业</th>
               <th>签到状态</th>
+              <th>签到码</th>
               <th>报名时间</th>
             </tr>
           </thead>
@@ -164,7 +167,6 @@ function RegistrationsPage() {
                 <tr key={reg.id}>
                   <td style={{ fontWeight: 500 }}>{reg.name}</td>
                   <td>{reg.mobile}</td>
-                  <td>{reg.email}</td>
                   <td>{reg.company}</td>
                   <td>{reg.position}</td>
                   <td>{reg.industry}</td>
@@ -174,6 +176,17 @@ function RegistrationsPage() {
                     ) : (
                       <span className="badge badge-inactive">未签到</span>
                     )}
+                  </td>
+                  <td>
+                    <button
+                      className="action-btn action-btn-primary"
+                      onClick={() => {
+                        setSelectedReg(reg)
+                        setShowQRModal(true)
+                      }}
+                    >
+                      查看签到码
+                    </button>
                   </td>
                   <td>{formatDate(reg.created_at)}</td>
                 </tr>
@@ -200,6 +213,63 @@ function RegistrationsPage() {
           </div>
         )}
       </div>
+
+      {showQRModal && selectedReg && (
+        <div className="modal" onClick={() => setShowQRModal(false)}>
+          <div className="modal-content" onClick={e => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>签到码</h2>
+              <button className="close-btn" onClick={() => setShowQRModal(false)}>
+                ×
+              </button>
+            </div>
+            <div style={{ textAlign: 'center', padding: '20px 0' }}>
+              <div style={{ 
+                display: 'inline-block', 
+                padding: '20px', 
+                background: 'white', 
+                borderRadius: '12px',
+                boxShadow: '0 4px 20px rgba(0,0,0,0.1)'
+              }}>
+                <QRCodeCanvas
+                  value={selectedReg.qrcode_token}
+                  size={200}
+                  level="H"
+                  includeMargin={true}
+                />
+              </div>
+              <div style={{ marginTop: '20px' }}>
+                <h3 style={{ color: '#1a1a2e', marginBottom: '8px' }}>{selectedReg.name}</h3>
+                <p style={{ color: '#666', fontSize: '14px' }}>
+                  {selectedReg.company} {selectedReg.position ? `· ${selectedReg.position}` : ''}
+                </p>
+                <p style={{ color: '#999', fontSize: '12px', marginTop: '8px' }}>
+                  签到码: {selectedReg.qrcode_token}
+                </p>
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: '10px', justifyContent: 'center' }}>
+              <button
+                className="btn btn-secondary"
+                style={{ width: 'auto', padding: '10px 24px' }}
+                onClick={() => {
+                  navigator.clipboard.writeText(selectedReg.qrcode_token)
+                  alert('签到码已复制到剪贴板')
+                }}
+              >
+                复制签到码
+              </button>
+              <button
+                className="btn btn-primary"
+                style={{ width: 'auto', padding: '10px 24px' }}
+                onClick={() => window.open(`/ticket/${selectedReg.qrcode_token}`, '_blank')}
+              >
+                查看完整票券
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -149,7 +149,28 @@ class RecentSignInItem(BaseModel):
     name: str
     position: Optional[str]
     company: Optional[str]
+    industry: Optional[str]
     sign_in_time: str
+
+
+class PositionDistributionItem(BaseModel):
+    name: str
+    value: int
+
+
+class IndustryDistributionItem(BaseModel):
+    name: str
+    value: int
+
+
+class HourlyDistributionItem(BaseModel):
+    time: str
+    count: int
+
+
+class RealtimeDataItem(BaseModel):
+    time: str
+    count: int
 
 
 class SignInDashboardResponse(BaseModel):
@@ -157,4 +178,8 @@ class SignInDashboardResponse(BaseModel):
     signed_in_count: int
     sign_in_rate: float
     trend_data: List[SignInTrendItem]
+    realtime_data: List[RealtimeDataItem]
     recent_sign_ins: List[RecentSignInItem]
+    position_distribution: List[PositionDistributionItem]
+    industry_distribution: List[IndustryDistributionItem]
+    hourly_distribution: List[HourlyDistributionItem]

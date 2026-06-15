@@ -49,6 +49,19 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 
+default_theme = {
+    "primary_color": "#667eea",
+    "secondary_color": "#764ba2",
+    "success_color": "#10b981",
+    "warning_color": "#f59e0b",
+    "danger_color": "#ef4444",
+    "info_color": "#3b82f6",
+    "background_color": "#0f172a",
+    "card_background": "rgba(30, 41, 59, 0.8)",
+}
+
+theme_settings = default_theme.copy()
+
 
 async def broadcast_stats():
     async with engine.connect() as conn:
@@ -57,7 +70,15 @@ async def broadcast_stats():
             while True:
                 try:
                     stats = await crud.get_stats(db)
-                    await manager.broadcast(stats)
+                    dashboard_stats = await crud.get_sign_in_dashboard(db)
+                    await manager.broadcast({
+                        "type": "stats_update",
+                        "data": stats
+                    })
+                    await manager.broadcast({
+                        "type": "dashboard_update",
+                        "data": dashboard_stats
+                    })
                 except Exception:
                     pass
                 await asyncio.sleep(5)
@@ -267,24 +288,6 @@ async def get_dashboard_stats(db: AsyncSession = Depends(get_db)):
     }
 
 
-async def broadcast_stats():
-    async with engine.connect() as conn:
-        from sqlalchemy.ext.asyncio import AsyncSession
-        async for db in get_db():
-            while True:
-                try:
-                    stats = await crud.get_stats(db)
-                    dashboard_stats = await get_dashboard_stats(db)
-                    await manager.broadcast({
-                        "type": "stats_update",
-                        "data": dashboard_stats
-                    })
-                except Exception:
-                    pass
-                await asyncio.sleep(5)
-            break
-
-
 @app.get("/api/registrations", response_model=schemas.PaginatedResponse)
 async def get_registrations(
     event_id: Optional[int] = Query(None, description="Filter by event ID"),
@@ -361,6 +364,26 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
     return await crud.get_stats(db)
 
 
+@app.get("/api/settings/theme")
+async def get_theme_settings():
+    return theme_settings
+
+
+@app.put("/api/settings/theme")
+async def update_theme_settings(theme: dict):
+    global theme_settings
+    for key, value in theme.items():
+        if key in theme_settings and value:
+            theme_settings[key] = value
+
+    await manager.broadcast({
+        "type": "theme_update",
+        "data": theme_settings
+    })
+
+    return {"message": "Theme settings updated successfully", "data": theme_settings}
+
+
 @app.post("/api/sign-in", response_model=schemas.SignInSuccessResponse)
 async def sign_in(sign_in_req: schemas.SignInRequest, request: Request, db: AsyncSession = Depends(get_db)):
     token = sign_in_req.qrcode_token.strip()
@@ -389,6 +412,24 @@ async def sign_in(sign_in_req: schemas.SignInRequest, request: Request, db: Asyn
 
     ip_address = request.client.host if request.client else None
     sign_in_log = await crud.create_sign_in_log_with_flag(db, registration.id, ip_address)
+
+    welcome_message = f"欢迎 {registration.name} 先生/女士"
+    await manager.broadcast({
+        "type": "welcome",
+        "data": {
+            "name": registration.name,
+            "company": registration.company or "",
+            "position": registration.position or "",
+            "message": welcome_message,
+            "sign_in_time": sign_in_log.sign_in_time.strftime("%Y-%m-%d %H:%M:%S"),
+        }
+    })
+
+    dashboard_stats = await crud.get_sign_in_dashboard(db, event_id=registration.event_id)
+    await manager.broadcast({
+        "type": "dashboard_update",
+        "data": dashboard_stats
+    })
 
     return schemas.SignInSuccessResponse(
         success=True,
@@ -488,13 +529,33 @@ async def export_sign_in_logs(
 async def websocket_stats(websocket: WebSocket, db: AsyncSession = Depends(get_db)):
     await manager.connect(websocket)
     try:
+        await websocket.send_json({
+            "type": "theme_update",
+            "data": theme_settings
+        })
         stats = await crud.get_stats(db)
-        await websocket.send_json(stats)
+        await websocket.send_json({
+            "type": "stats_update",
+            "data": stats
+        })
+        dashboard_stats = await crud.get_sign_in_dashboard(db)
+        await websocket.send_json({
+            "type": "dashboard_update",
+            "data": dashboard_stats
+        })
         while True:
             data = await websocket.receive_text()
             if data == "ping":
                 stats = await crud.get_stats(db)
-                await websocket.send_json(stats)
+                await websocket.send_json({
+                    "type": "stats_update",
+                    "data": stats
+                })
+                dashboard_stats = await crud.get_sign_in_dashboard(db)
+                await websocket.send_json({
+                    "type": "dashboard_update",
+                    "data": dashboard_stats
+                })
     except WebSocketDisconnect:
         manager.disconnect(websocket)
 

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import ReactECharts from 'echarts-for-react'
-import { signInApi } from '../../services/api.js'
+import { signInApi } from '../services/api.js'
 
 function SignInDashboard() {
   const [data, setData] = useState({

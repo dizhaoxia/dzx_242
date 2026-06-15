@@ -64,11 +64,25 @@ function AdminHome() {
             📊 查看数据大屏
           </button>
           <button 
+            className="btn btn-success" 
+            style={{ width: 'auto' }}
+            onClick={() => window.open('/big-screen', '_blank')}
+          >
+            🖥️ 实时签到大屏
+          </button>
+          <button 
             className="btn btn-secondary" 
             style={{ width: 'auto' }}
             onClick={() => window.open('/', '_blank')}
           >
             📝 打开报名页面
+          </button>
+          <button 
+            className="btn btn-secondary" 
+            style={{ width: 'auto' }}
+            onClick={() => window.location.href = '/admin/settings'}
+          >
+            ⚙️ 主题设置
           </button>
         </div>
       </div>

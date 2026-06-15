@@ -251,6 +251,7 @@ async def get_dashboard_stats(db: AsyncSession = Depends(get_db)):
         "today": today_count,
         "thisHour": hour_count,
         "avgPerHour": avg_per_hour,
+        "events": stats["total_events"],
         "industries": industries,
         "trendData": trend_data,
         "positions": {

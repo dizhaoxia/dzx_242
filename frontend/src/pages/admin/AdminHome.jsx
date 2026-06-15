@@ -14,7 +14,7 @@ function AdminHome() {
     const fetchStats = async () => {
       try {
         const result = await statsApi.getDashboard()
-        setStats(result.data)
+        setStats(result || {})
       } catch (err) {
         console.error('Failed to fetch stats:', err)
       } finally {

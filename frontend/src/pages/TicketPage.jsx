@@ -15,7 +15,7 @@ function TicketPage() {
     const fetchTicket = async () => {
       try {
         const result = await registrationApi.getByToken(token)
-        setRegistration(result.data)
+        setRegistration(result)
       } catch (err) {
         setError(err.message || '入场券不存在或已过期')
       } finally {

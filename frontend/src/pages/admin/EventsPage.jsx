@@ -20,7 +20,7 @@ function EventsPage() {
   const fetchEvents = async () => {
     try {
       const result = await eventApi.list()
-      setEvents(result.data || [])
+      setEvents(result || [])
     } catch (err) {
       setError('获取活动列表失败')
     } finally {

@@ -102,7 +102,7 @@ function RegisterPage() {
     setLoading(true)
     try {
       const result = await registrationApi.create(formData)
-      navigate('/success', { state: { registration: result.data } })
+      navigate('/success', { state: { registration: result } })
     } catch (err) {
       setError(err.message || '提交失败，请稍后重试')
     } finally {

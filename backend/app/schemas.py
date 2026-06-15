@@ -42,8 +42,14 @@ class RegistrationBase(BaseModel):
     industry: Optional[str] = Field(None, max_length=100)
 
 
-class RegistrationCreate(RegistrationBase):
-    pass
+class RegistrationCreate(BaseModel):
+    event_id: Optional[int] = None
+    name: str = Field(..., max_length=100)
+    mobile: str = Field(..., max_length=20)
+    email: EmailStr
+    company: Optional[str] = Field(None, max_length=255)
+    position: Optional[str] = Field(None, max_length=100)
+    industry: Optional[str] = Field(None, max_length=100)
 
 
 class RegistrationResponse(RegistrationBase):

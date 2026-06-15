@@ -72,6 +72,7 @@ class RegistrationListResponse(BaseModel):
     position: Optional[str]
     industry: Optional[str]
     qrcode_token: str
+    signed_in: bool = False
     created_at: datetime
 
     class Config:
@@ -105,3 +106,55 @@ class StatsResponse(BaseModel):
     total_events: int
     total_sign_ins: int
     industry_distribution: List[IndustryStats]
+
+
+class SignInRequest(BaseModel):
+    qrcode_token: str
+
+
+class SignInSuccessResponse(BaseModel):
+    success: bool = True
+    message: str
+    name: str
+    company: Optional[str] = None
+    position: Optional[str] = None
+    sign_in_time: datetime
+
+
+class SignInLogItem(BaseModel):
+    id: int
+    registration_id: int
+    name: str
+    mobile: str
+    company: Optional[str]
+    position: Optional[str]
+    event_name: str
+    sign_in_time: datetime
+    ip_address: Optional[str]
+
+
+class SignInLogPaginatedResponse(BaseModel):
+    total: int
+    page: int
+    page_size: int
+    items: List[SignInLogItem]
+
+
+class SignInTrendItem(BaseModel):
+    time: str
+    count: int
+
+
+class RecentSignInItem(BaseModel):
+    name: str
+    position: Optional[str]
+    company: Optional[str]
+    sign_in_time: str
+
+
+class SignInDashboardResponse(BaseModel):
+    total_registrations: int
+    signed_in_count: int
+    sign_in_rate: float
+    trend_data: List[SignInTrendItem]
+    recent_sign_ins: List[RecentSignInItem]

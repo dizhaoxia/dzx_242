@@ -148,13 +148,14 @@ function RegistrationsPage() {
               <th>公司</th>
               <th>职位</th>
               <th>行业</th>
+              <th>签到状态</th>
               <th>报名时间</th>
             </tr>
           </thead>
           <tbody>
             {registrations.length === 0 ? (
               <tr>
-                <td colSpan="7" style={{ textAlign: 'center', padding: '40px', color: '#999' }}>
+                <td colSpan="8" style={{ textAlign: 'center', padding: '40px', color: '#999' }}>
                   暂无报名数据
                 </td>
               </tr>
@@ -167,6 +168,13 @@ function RegistrationsPage() {
                   <td>{reg.company}</td>
                   <td>{reg.position}</td>
                   <td>{reg.industry}</td>
+                  <td>
+                    {reg.signed_in ? (
+                      <span className="badge badge-active">已签到</span>
+                    ) : (
+                      <span className="badge badge-inactive">未签到</span>
+                    )}
+                  </td>
                   <td>{formatDate(reg.created_at)}</td>
                 </tr>
               ))

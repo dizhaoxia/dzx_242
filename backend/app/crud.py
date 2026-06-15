@@ -1,4 +1,5 @@
 from typing import List, Optional, Tuple
+from datetime import datetime, timedelta
 from sqlalchemy import select, func, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import Event, Registration, SignInLog
@@ -135,4 +136,192 @@ async def get_stats(db: AsyncSession) -> dict:
         "total_events": total_events,
         "total_sign_ins": total_sign_ins,
         "industry_distribution": industry_distribution,
+    }
+
+
+async def check_sign_in_exists(db: AsyncSession, registration_id: int) -> bool:
+    result = await db.execute(
+        select(SignInLog).where(SignInLog.registration_id == registration_id)
+    )
+    return result.scalar_one_or_none() is not None
+
+
+async def create_sign_in_log_with_flag(
+    db: AsyncSession, registration_id: int, ip_address: Optional[str] = None
+) -> SignInLog:
+    db_log = SignInLog(registration_id=registration_id, ip_address=ip_address)
+    db.add(db_log)
+
+    result = await db.execute(
+        select(Registration).where(Registration.id == registration_id)
+    )
+    registration = result.scalar_one_or_none()
+    if registration:
+        registration.signed_in = True
+
+    await db.commit()
+    await db.refresh(db_log)
+    return db_log
+
+
+async def get_sign_in_logs(
+    db: AsyncSession,
+    event_id: Optional[int] = None,
+    start_date: Optional[datetime] = None,
+    end_date: Optional[datetime] = None,
+    search: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 100,
+) -> Tuple[List[dict], int]:
+    query = (
+        select(SignInLog, Registration, Event)
+        .join(Registration, SignInLog.registration_id == Registration.id)
+        .join(Event, Registration.event_id == Event.id)
+    )
+
+    if event_id:
+        query = query.where(Registration.event_id == event_id)
+    if start_date:
+        query = query.where(SignInLog.sign_in_time >= start_date)
+    if end_date:
+        query = query.where(SignInLog.sign_in_time <= end_date)
+    if search:
+        search_pattern = f"%{search}%"
+        query = query.where(
+            or_(
+                Registration.name.like(search_pattern),
+                Registration.mobile.like(search_pattern),
+            )
+        )
+
+    count_query = select(func.count()).select_from(query.subquery())
+    total = await db.execute(count_query)
+    total = total.scalar()
+
+    query = query.order_by(SignInLog.sign_in_time.desc()).offset(skip).limit(limit)
+    result = await db.execute(query)
+    rows = result.all()
+
+    items = []
+    for sign_in_log, registration, event in rows:
+        items.append({
+            "id": sign_in_log.id,
+            "registration_id": registration.id,
+            "name": registration.name,
+            "mobile": registration.mobile,
+            "company": registration.company,
+            "position": registration.position,
+            "event_name": event.name,
+            "sign_in_time": sign_in_log.sign_in_time,
+            "ip_address": sign_in_log.ip_address,
+        })
+
+    return items, total
+
+
+async def get_all_sign_in_logs_for_export(
+    db: AsyncSession,
+    event_id: Optional[int] = None,
+    start_date: Optional[datetime] = None,
+    end_date: Optional[datetime] = None,
+) -> List[dict]:
+    query = (
+        select(SignInLog, Registration, Event)
+        .join(Registration, SignInLog.registration_id == Registration.id)
+        .join(Event, Registration.event_id == Event.id)
+    )
+
+    if event_id:
+        query = query.where(Registration.event_id == event_id)
+    if start_date:
+        query = query.where(SignInLog.sign_in_time >= start_date)
+    if end_date:
+        query = query.where(SignInLog.sign_in_time <= end_date)
+
+    query = query.order_by(SignInLog.sign_in_time.desc())
+    result = await db.execute(query)
+    rows = result.all()
+
+    items = []
+    for sign_in_log, registration, event in rows:
+        items.append({
+            "id": sign_in_log.id,
+            "name": registration.name,
+            "mobile": registration.mobile,
+            "company": registration.company or "",
+            "position": registration.position or "",
+            "event_name": event.name,
+            "sign_in_time": sign_in_log.sign_in_time.strftime("%Y-%m-%d %H:%M:%S"),
+            "ip_address": sign_in_log.ip_address or "",
+        })
+
+    return items
+
+
+async def get_sign_in_dashboard(db: AsyncSession, event_id: Optional[int] = None) -> dict:
+    reg_query = select(func.count(Registration.id))
+    signed_query = select(func.count(Registration.id)).where(Registration.signed_in == True)
+
+    if event_id:
+        reg_query = reg_query.where(Registration.event_id == event_id)
+        signed_query = signed_query.where(Registration.event_id == event_id)
+
+    total_registrations = await db.execute(reg_query)
+    total_registrations = total_registrations.scalar()
+
+    signed_in_count = await db.execute(signed_query)
+    signed_in_count = signed_in_count.scalar()
+
+    sign_in_rate = round(signed_in_count / total_registrations * 100, 1) if total_registrations > 0 else 0.0
+
+    now = datetime.utcnow()
+    one_hour_ago = now - timedelta(hours=1)
+    trend_query = (
+        select(SignInLog.sign_in_time)
+        .join(Registration, SignInLog.registration_id == Registration.id)
+        .where(SignInLog.sign_in_time >= one_hour_ago)
+    )
+    if event_id:
+        trend_query = trend_query.where(Registration.event_id == event_id)
+
+    trend_result = await db.execute(trend_query)
+    sign_in_times = [row[0] for row in trend_result.all()]
+
+    trend_data = []
+    for i in range(5, -1, -1):
+        slot_start = now - timedelta(minutes=(i + 1) * 10)
+        slot_end = now - timedelta(minutes=i * 10)
+        count = sum(1 for t in sign_in_times if slot_start <= t < slot_end)
+        trend_data.append({
+            "time": slot_start.strftime("%H:%M"),
+            "count": count,
+        })
+
+    recent_query = (
+        select(SignInLog, Registration)
+        .join(Registration, SignInLog.registration_id == Registration.id)
+        .order_by(SignInLog.sign_in_time.desc())
+        .limit(20)
+    )
+    if event_id:
+        recent_query = recent_query.where(Registration.event_id == event_id)
+
+    recent_result = await db.execute(recent_query)
+    recent_rows = recent_result.all()
+
+    recent_sign_ins = []
+    for sign_in_log, registration in recent_rows:
+        recent_sign_ins.append({
+            "name": registration.name,
+            "position": registration.position or "",
+            "company": registration.company or "",
+            "sign_in_time": sign_in_log.sign_in_time.strftime("%Y-%m-%d %H:%M:%S"),
+        })
+
+    return {
+        "total_registrations": total_registrations,
+        "signed_in_count": signed_in_count,
+        "sign_in_rate": sign_in_rate,
+        "trend_data": trend_data,
+        "recent_sign_ins": recent_sign_ins,
     }

@@ -53,7 +53,7 @@ function TicketPage() {
     )
   }
 
-  const ticketUrl = `${window.location.origin}/ticket/${token}`
+  const ticketUrl = `${window.location.origin}/sign-in?token=${token}`
 
   return (
     <div className="ticket-page">

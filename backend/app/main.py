@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db, engine, Base
 from app import crud, schemas
-from app.utils import generate_qrcode_base64, verify_mobile
+from app.utils import generate_qrcode_base64, verify_mobile, verify_signed_qrcode_payload, generate_signed_qrcode_payload
 import pandas as pd
 
 load_dotenv()
@@ -121,7 +121,8 @@ async def get_registration_ticket(token: str, db: AsyncSession = Depends(get_db)
     if not registration:
         raise HTTPException(status_code=404, detail="Registration not found")
 
-    qrcode_base64 = generate_qrcode_base64(registration.qrcode_token)
+    signed_payload = generate_signed_qrcode_payload(registration.qrcode_token)
+    qrcode_base64 = generate_qrcode_base64(signed_payload)
     response = schemas.RegistrationResponse.model_validate(registration)
     response.qrcode_base64 = qrcode_base64
     return response
@@ -152,7 +153,8 @@ async def create_registration(reg_in: schemas.RegistrationCreate, db: AsyncSessi
         )
 
     registration = await crud.create_registration(db, reg_in)
-    qrcode_base64 = generate_qrcode_base64(registration.qrcode_token)
+    signed_payload = generate_signed_qrcode_payload(registration.qrcode_token)
+    qrcode_base64 = generate_qrcode_base64(signed_payload)
 
     response = schemas.RegistrationResponse.model_validate(registration)
     response.qrcode_base64 = qrcode_base64
@@ -309,7 +311,8 @@ async def get_registration_by_token(token: str, db: AsyncSession = Depends(get_d
     if not registration:
         raise HTTPException(status_code=404, detail="Registration not found")
 
-    qrcode_base64 = generate_qrcode_base64(registration.qrcode_token)
+    signed_payload = generate_signed_qrcode_payload(registration.qrcode_token)
+    qrcode_base64 = generate_qrcode_base64(signed_payload)
     response = schemas.RegistrationResponse.model_validate(registration)
     response.qrcode_base64 = qrcode_base64
     return response
@@ -330,6 +333,7 @@ async def export_registrations(db: AsyncSession = Depends(get_db)):
             "公司": reg.company or "",
             "职位": reg.position or "",
             "行业": reg.industry or "",
+            "是否已签到": "是" if reg.signed_in else "否",
             "二维码Token": reg.qrcode_token,
             "注册时间": reg.created_at.strftime("%Y-%m-%d %H:%M:%S"),
         })
@@ -357,16 +361,127 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
     return await crud.get_stats(db)
 
 
-@app.post("/api/sign-in/{token}")
-async def sign_in(token: str, request: Request, db: AsyncSession = Depends(get_db)):
-    registration = await crud.get_registration_by_token(db, token)
+@app.post("/api/sign-in", response_model=schemas.SignInSuccessResponse)
+async def sign_in(sign_in_req: schemas.SignInRequest, request: Request, db: AsyncSession = Depends(get_db)):
+    token = sign_in_req.qrcode_token.strip()
+
+    verified = verify_signed_qrcode_payload(token)
+    if verified.get("valid"):
+        qrcode_token = verified["token"]
+    else:
+        qrcode_token = token
+
+    registration = await crud.get_registration_by_token(db, qrcode_token)
     if not registration:
-        raise HTTPException(status_code=404, detail="Registration not found")
+        raise HTTPException(status_code=404, detail="无效二维码，报名记录不存在")
+
+    event = await crud.get_event_by_id(db, registration.event_id)
+    if event:
+        now = datetime.utcnow()
+        if now < event.start_time:
+            raise HTTPException(status_code=400, detail="活动未开始，无法签到")
+        if now > event.end_time:
+            raise HTTPException(status_code=400, detail="活动已结束，无法签到")
+
+    already_signed = await crud.check_sign_in_exists(db, registration.id)
+    if already_signed:
+        raise HTTPException(status_code=409, detail="已签到，请勿重复签到")
 
     ip_address = request.client.host if request.client else None
-    sign_in_log = await crud.create_sign_in_log(db, registration.id, ip_address)
+    sign_in_log = await crud.create_sign_in_log_with_flag(db, registration.id, ip_address)
 
-    return {"message": "Sign-in successful", "sign_in_time": sign_in_log.sign_in_time}
+    return schemas.SignInSuccessResponse(
+        success=True,
+        message="签到成功",
+        name=registration.name,
+        company=registration.company,
+        position=registration.position,
+        sign_in_time=sign_in_log.sign_in_time,
+    )
+
+
+@app.get("/api/sign-in/dashboard", response_model=schemas.SignInDashboardResponse)
+async def get_sign_in_dashboard(
+    event_id: Optional[int] = Query(None, description="Filter by event ID"),
+    db: AsyncSession = Depends(get_db),
+):
+    return await crud.get_sign_in_dashboard(db, event_id=event_id)
+
+
+@app.get("/api/sign-in/logs", response_model=schemas.SignInLogPaginatedResponse)
+async def get_sign_in_logs(
+    event_id: Optional[int] = Query(None, description="Filter by event ID"),
+    start_date: Optional[str] = Query(None, description="Start date (YYYY-MM-DD)"),
+    end_date: Optional[str] = Query(None, description="End date (YYYY-MM-DD)"),
+    search: Optional[str] = Query(None, description="Search by name or mobile"),
+    page: int = Query(1, ge=1, description="Page number"),
+    page_size: int = Query(20, ge=1, le=100, description="Items per page"),
+    db: AsyncSession = Depends(get_db),
+):
+    start_dt = None
+    end_dt = None
+    if start_date:
+        try:
+            start_dt = datetime.strptime(start_date, "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid start_date format, use YYYY-MM-DD")
+    if end_date:
+        try:
+            end_dt = datetime.strptime(end_date, "%Y-%m-%d").replace(hour=23, minute=59, second=59)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid end_date format, use YYYY-MM-DD")
+
+    skip = (page - 1) * page_size
+    items, total = await crud.get_sign_in_logs(
+        db, event_id=event_id, start_date=start_dt, end_date=end_dt,
+        search=search, skip=skip, limit=page_size
+    )
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "items": items,
+    }
+
+
+@app.get("/api/sign-in/export")
+async def export_sign_in_logs(
+    event_id: Optional[int] = Query(None, description="Filter by event ID"),
+    start_date: Optional[str] = Query(None, description="Start date (YYYY-MM-DD)"),
+    end_date: Optional[str] = Query(None, description="End date (YYYY-MM-DD)"),
+    db: AsyncSession = Depends(get_db),
+):
+    start_dt = None
+    end_dt = None
+    if start_date:
+        try:
+            start_dt = datetime.strptime(start_date, "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid start_date format")
+    if end_date:
+        try:
+            end_dt = datetime.strptime(end_date, "%Y-%m-%d").replace(hour=23, minute=59, second=59)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid end_date format")
+
+    logs = await crud.get_all_sign_in_logs_for_export(db, event_id=event_id, start_date=start_dt, end_date=end_dt)
+
+    if not logs:
+        raise HTTPException(status_code=404, detail="No sign-in records found")
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["ID", "姓名", "手机号", "公司", "职位", "活动名称", "签到时间", "IP地址"])
+    for log in logs:
+        writer.writerow([log["id"], log["name"], log["mobile"], log["company"], log["position"], log["event_name"], log["sign_in_time"], log["ip_address"]])
+
+    output.seek(0)
+    filename = f"sign_in_logs_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+    return StreamingResponse(
+        output,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
 
 
 @app.websocket("/ws/stats")

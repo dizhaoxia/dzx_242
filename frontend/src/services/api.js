@@ -51,4 +51,11 @@ export const statsApi = {
   getRealtime: () => api.get('/stats/realtime')
 }
 
+export const signInApi = {
+  submit: (qrcode_token) => api.post('/sign-in', { qrcode_token }),
+  getDashboard: (params) => api.get('/sign-in/dashboard', { params }),
+  getLogs: (params) => api.get('/sign-in/logs', { params }),
+  exportCSV: (params) => api.get('/sign-in/export', { params, responseType: 'blob' })
+}
+
 export default api

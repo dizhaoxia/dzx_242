@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Enum
+from sqlalchemy import Column, Integer, String, DateTime, ForeignKey, Enum, Boolean
 from sqlalchemy.orm import relationship
 from app.database import Base
 import enum
@@ -36,6 +36,7 @@ class Registration(Base):
     position = Column(String(100))
     industry = Column(String(100), index=True)
     qrcode_token = Column(String(64), unique=True, nullable=False, index=True)
+    signed_in = Column(Boolean, default=False, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     event = relationship("Event", back_populates="registrations")
